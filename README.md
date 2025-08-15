@@ -1,6 +1,18 @@
-# efax [![Build Status](https://secure.travis-ci.org/szimek/efax.png)](http://travis-ci.org/szimek/efax)
+# efax - Patched Version for Greenhouse Applications
 
 Ruby library for accessing [eFax Developer service](http://www.efaxdeveloper.com).
+
+## Enhanced Date Parsing
+
+This patched version includes robust date parsing to handle multiple date formats from the eFax service. The original gem would crash with `strptime` errors when eFax sent dates in unexpected formats. This version gracefully handles:
+
+- `%m/%d/%Y %H:%M:%S` (Original expected format)
+- `%Y-%m-%d %H:%M:%S` (ISO format) 
+- `%m-%d-%Y %H:%M:%S` (US format with dashes)
+- `%d/%m/%Y %H:%M:%S` (European format)
+- `%Y/%m/%d %H:%M:%S` (ISO with slashes)
+
+If date parsing fails, it logs the error and falls back to current time to prevent application crashes.
 
 You can find eFax Developer API guides at [efaxdeveloper.com](https://secure.efaxdeveloper.com/techDocs/eFaxDeveloper_Universal_Implementation_Kit_v1.0.zip) or on [Scribd](http://www.scribd.com/doc/5382394/eFax-Developer-Universal-User-Guide-Outbound).
 
@@ -41,14 +53,35 @@ See `EFax::QueryStatus` class for details on status codes.
 
 ### Inbound Faxes
 
-Inbound faxes work by exposing a URL that EFax can post to when it receives a fax on your account. An example end-point in rails might look like this:
+Inbound faxes work by exposing a URL that EFax can post to when it receives a fax on your account. In Greenhouse applications, this is typically handled through the Duzica gem's shared fax functionality.
+
+**Integration with Greenhouse Apps:**
+
+The gem integrates with Greenhouse applications through:
+
+1. **Duzica Gem**: Provides shared fax functionality via `downloads_controller.rb` and `faxes_controller.rb`
+2. **Sakura Models**: The `Fax` model creates `EFax::InboundPostRequest` objects when processing fax downloads
+3. **Admin Interfaces**: Users download fax files through admin interfaces, triggering the eFax parsing
+
+**Error Prevention:**
+
+The patched version prevents crashes that occurred when:
+- Users attempted to download fax files through admin interfaces
+- The `@fax.stream` and `@fax.file` methods were called
+- eFax service sent dates in unexpected formats
+- Original rigid date parsing failed with `ArgumentError`
+
+Example controller usage:
 
 ```ruby
 class InboundFaxesController < AdminController
   def create
     efax = EFax::InboundPostRequest.receive_by_params(params)
-    Fax.create(:file => efax.file, :name => efax.name) # etc
-    render :text => efax.post_successful_message # This is important to let EFax know you successfully processed the incoming request.
+    # Enhanced date parsing prevents crashes here
+    Fax.create(:file => efax.file, :name => efax.name, 
+               :date_received => efax.date_received, 
+               :request_date => efax.request_date)
+    render :text => efax.post_successful_message
   end
 end
 ```
